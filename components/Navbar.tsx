@@ -28,7 +28,7 @@ export function Navbar() {
           <Link href="/#demo" className="hover:text-foreground transition-colors">
             How it Works
           </Link>
-          <Link href="/#pricing" className="hover:text-foreground transition-colors">
+          <Link href="/pricing" className="hover:text-foreground transition-colors">
             Pricing
           </Link>
         </nav>
@@ -45,6 +45,13 @@ export function Navbar() {
                 className="hidden sm:inline-block text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
               >
                 History
+              </Link>
+              <Link
+                href="/pricing"
+                id="nav-pricing-link"
+                className="hidden sm:inline-block text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+              >
+                Pricing
               </Link>
               <Link
                 href="/dashboard"

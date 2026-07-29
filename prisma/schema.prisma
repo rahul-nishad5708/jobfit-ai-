@@ -10,20 +10,23 @@ datasource db {
 }
 
 model User {
-  id                String    @id @default(cuid())
-  name              String?
-  email             String?   @unique
-  emailVerified     DateTime?
-  image             String?
-  password          String?
-  createdAt         DateTime  @default(now())
-  subscriptionTier  String    @default("free") // "free" or "pro"
-  analysesThisMonth Int       @default(0)
-  lastAnalysisReset DateTime? @default(now())
-  
-  accounts          Account[]
-  sessions          Session[]
-  analyses          Analysis[]
+  id                      String    @id @default(cuid())
+  name                    String?
+  email                   String?   @unique
+  emailVerified           DateTime?
+  image                   String?
+  password                String?
+  createdAt               DateTime  @default(now())
+  subscriptionTier        String    @default("free") // "free" or "pro"
+  analysesThisMonth       Int       @default(0)
+  lastAnalysisReset       DateTime? @default(now())
+  razorpayCustomerId      String?
+  razorpaySubscriptionId  String?
+  subscriptionStatus      String    @default("none") // "none" | "active" | "halted" | "cancelled"
+
+  accounts                Account[]
+  sessions                Session[]
+  analyses                Analysis[]
 }
 
 model Analysis {

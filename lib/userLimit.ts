@@ -3,10 +3,12 @@ import { db } from "@/lib/db";
 export interface UserLimitInfo {
   id: string;
   subscriptionTier: string;
+  subscriptionStatus: string;
   analysesThisMonth: number;
   lastAnalysisReset: Date | null;
   limitReached: boolean;
   limit: number;
+  isPro: boolean;
 }
 
 export const FREE_MONTHLY_LIMIT = 5;
@@ -17,12 +19,16 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
     select: {
       id: true,
       subscriptionTier: true,
+      subscriptionStatus: true,
       analysesThisMonth: true,
       lastAnalysisReset: true,
     },
   });
 
   if (!user) return null;
+
+  // Pro users (active subscription) bypass all limits — return early
+  const isPro = user.subscriptionStatus === "active";
 
   const now = new Date();
   const lastReset = user.lastAnalysisReset ? new Date(user.lastAnalysisReset) : new Date(0);
@@ -34,6 +40,8 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
   let analysesThisMonth = user.analysesThisMonth ?? 0;
   let lastAnalysisReset = user.lastAnalysisReset;
 
+  // Reset counter at the start of a new calendar month (still do this for Pro
+  // so the count stays clean if they ever downgrade)
   if (isNewMonth) {
     const updated = await db.user.update({
       where: { id: userId },
@@ -44,6 +52,7 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
       select: {
         id: true,
         subscriptionTier: true,
+        subscriptionStatus: true,
         analysesThisMonth: true,
         lastAnalysisReset: true,
       },
@@ -52,15 +61,17 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
     lastAnalysisReset = updated.lastAnalysisReset;
   }
 
-  const isFree = (user.subscriptionTier ?? "free").toLowerCase() === "free";
-  const limitReached = isFree && analysesThisMonth >= FREE_MONTHLY_LIMIT;
+  // Pro users: never block
+  const limitReached = !isPro && analysesThisMonth >= FREE_MONTHLY_LIMIT;
 
   return {
     id: user.id,
     subscriptionTier: user.subscriptionTier ?? "free",
+    subscriptionStatus: user.subscriptionStatus ?? "none",
     analysesThisMonth,
     lastAnalysisReset,
     limitReached,
     limit: FREE_MONTHLY_LIMIT,
+    isPro,
   };
 }
