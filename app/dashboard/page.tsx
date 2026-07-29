@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { checkAndResetUserLimit } from "@/lib/userLimit";
 
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions);
@@ -9,6 +10,9 @@ export default async function DashboardPage() {
   if (!session?.user?.id) {
     redirect("/login");
   }
+
+  // Ensure monthly reset is checked on read
+  const limitInfo = await checkAndResetUserLimit(session.user.id);
 
   const user = await db.user.findUnique({
     where: { id: session.user.id },
@@ -36,6 +40,12 @@ export default async function DashboardPage() {
             </span>
           </a>
           <div className="flex items-center gap-4">
+            <a
+              href="/dashboard/history"
+              className="text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+            >
+              History
+            </a>
             <span className="text-sm text-[var(--muted-foreground)]">
               {session.user.name || session.user.email}
             </span>
@@ -61,16 +71,24 @@ export default async function DashboardPage() {
               Here&apos;s your JobFit AI dashboard. Session is active and verified.
             </p>
           </div>
-          <a
-            href="/dashboard/analyze"
-            id="btn-analyze-resume"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-colors shadow-sm"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
-            </svg>
-            Analyze Resume
-          </a>
+          <div className="flex items-center gap-3">
+            <a
+              href="/dashboard/history"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-zinc-50 dark:hover:bg-zinc-800 text-sm font-medium transition-colors shadow-2xs"
+            >
+              📜 View History
+            </a>
+            <a
+              href="/dashboard/analyze"
+              id="btn-analyze-resume"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-colors shadow-sm"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+              </svg>
+              Analyze Resume
+            </a>
+          </div>
         </div>
 
         {/* Session debug card */}
@@ -100,7 +118,7 @@ export default async function DashboardPage() {
           </div>
 
           <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-6 flex flex-col gap-4">
-            <h2 className="font-semibold text-lg">Usage & Plan</h2>
+            <h2 className="font-semibold text-lg">Usage &amp; Plan</h2>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between py-2 border-b border-[var(--border)]">
                 <span className="text-[var(--muted-foreground)]">Plan</span>
@@ -116,46 +134,70 @@ export default async function DashboardPage() {
               </div>
               <div className="flex justify-between py-2">
                 <span className="text-[var(--muted-foreground)]">Analyses this month</span>
-                <span className="font-semibold">{user?.analysesThisMonth ?? 0}</span>
+                <span className="font-semibold">{limitInfo?.analysesThisMonth ?? user?.analysesThisMonth ?? 0} / {limitInfo?.limit ?? 5}</span>
               </div>
             </div>
 
-            <div className="mt-4 pt-4 border-t border-[var(--border)]">
+            <div className="mt-4 pt-4 border-t border-[var(--border)] flex justify-between items-center">
               <p className="text-xs text-[var(--muted-foreground)]">
-                Free plan includes 5 analyses per month.{" "}
-                <a href="#" className="text-brand-600 hover:underline">
-                  Upgrade to Pro →
-                </a>
+                Free plan includes 5 analyses per month.
               </p>
+              <a href="/#pricing" className="text-xs font-semibold text-brand-600 hover:underline">
+                Upgrade to Pro →
+              </a>
             </div>
           </div>
         </div>
 
         {/* Quick actions */}
-        <div className="animate-fade-in">
-          <h2 className="font-semibold text-lg mb-4">Get Started</h2>
-          <a
-            href="/dashboard/analyze"
-            id="card-analyze-resume"
-            className="group flex items-center gap-5 bg-[var(--card)] border border-[var(--border)] hover:border-brand-400 rounded-xl p-6 transition-all duration-200 hover:shadow-md"
-          >
-            <div className="h-12 w-12 rounded-xl bg-brand-50 dark:bg-brand-950/30 flex items-center justify-center text-brand-600 flex-shrink-0 group-hover:scale-105 transition-transform">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+        <div className="animate-fade-in flex flex-col gap-4">
+          <h2 className="font-semibold text-lg">Quick Actions</h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <a
+              href="/dashboard/analyze"
+              id="card-analyze-resume"
+              className="group flex items-center gap-5 bg-[var(--card)] border border-[var(--border)] hover:border-brand-400 rounded-xl p-6 transition-all duration-200 hover:shadow-md"
+            >
+              <div className="h-12 w-12 rounded-xl bg-brand-50 dark:bg-brand-950/30 flex items-center justify-center text-brand-600 flex-shrink-0 group-hover:scale-105 transition-transform">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                </svg>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-[var(--foreground)]">
+                  Upload &amp; Analyze Resume
+                </p>
+                <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
+                  Analyze your resume against a job description to calculate match score.
+                </p>
+              </div>
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-[var(--muted-foreground)] group-hover:translate-x-1 transition-transform flex-shrink-0">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
               </svg>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-semibold text-[var(--foreground)]">
-                Upload &amp; Analyze Resume
-              </p>
-              <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
-                Upload your .pdf or .docx resume to extract and verify its text.
-              </p>
-            </div>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-[var(--muted-foreground)] group-hover:translate-x-1 transition-transform flex-shrink-0">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
-            </svg>
-          </a>
+            </a>
+
+            <a
+              href="/dashboard/history"
+              id="card-view-history"
+              className="group flex items-center gap-5 bg-[var(--card)] border border-[var(--border)] hover:border-brand-400 rounded-xl p-6 transition-all duration-200 hover:shadow-md"
+            >
+              <div className="h-12 w-12 rounded-xl bg-amber-50 dark:bg-amber-950/30 flex items-center justify-center text-amber-600 flex-shrink-0 group-hover:scale-105 transition-transform">
+                <span className="text-xl">📜</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-[var(--foreground)]">
+                  Analysis History
+                </p>
+                <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
+                  Review all past resume evaluations, scores, and ATS suggestions.
+                </p>
+              </div>
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-[var(--muted-foreground)] group-hover:translate-x-1 transition-transform flex-shrink-0">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+              </svg>
+            </a>
+          </div>
         </div>
       </main>
     </div>

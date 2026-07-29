@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, DragEvent, ChangeEvent } from "react";
+import { useState, useRef, useCallback, useEffect, DragEvent, ChangeEvent } from "react";
 import { AnalysisResponse } from "@/lib/ai";
 
 interface Props {
@@ -19,6 +19,13 @@ type AnalysisState =
   | { status: "success"; result: AnalysisResponse }
   | { status: "error"; message: string };
 
+interface UserLimitData {
+  analysesThisMonth: number;
+  limitReached: boolean;
+  subscriptionTier: string;
+  limit: number;
+}
+
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_EXTS = [".pdf", ".docx"];
 const ALLOWED_MIMES = [
@@ -32,11 +39,28 @@ export default function ResumeAnalyzePage({ userName }: Props) {
   const [analysisState, setAnalysisState] = useState<AnalysisState>({
     status: "idle",
   });
+  const [limitData, setLimitData] = useState<UserLimitData | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const firstName = userName.split(" ")[0];
+
+  const fetchUserLimit = useCallback(async () => {
+    try {
+      const res = await fetch("/api/user/limit");
+      if (res.ok) {
+        const json = await res.json();
+        setLimitData(json);
+      }
+    } catch (err) {
+      console.error("Failed to fetch user limit info:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUserLimit();
+  }, [fetchUserLimit]);
 
   const validateFile = (file: File): string | null => {
     if (file.size === 0) return "The file appears to be empty.";
@@ -119,9 +143,19 @@ export default function ResumeAnalyzePage({ userName }: Props) {
   const canAnalyze =
     state.status === "success" &&
     state.text.trim().length > 0 &&
-    jobDescription.trim().length > 0;
+    jobDescription.trim().length > 0 &&
+    !limitData?.limitReached;
 
   const handleAnalyze = async () => {
+    if (limitData?.limitReached) {
+      setAnalysisState({
+        status: "error",
+        message:
+          "Monthly analysis limit reached (5/5 analyses used on Free plan). Upgrade to Pro for unlimited analyses.",
+      });
+      return;
+    }
+
     if (!canAnalyze || state.status !== "success") return;
 
     setAnalysisState({ status: "loading" });
@@ -135,6 +169,7 @@ export default function ResumeAnalyzePage({ userName }: Props) {
         body: JSON.stringify({
           resumeText: state.text,
           jobDescription: jobDescription.trim(),
+          fileName: state.fileName,
         }),
       });
 
@@ -145,6 +180,11 @@ export default function ResumeAnalyzePage({ userName }: Props) {
           status: "error",
           message: json.error ?? "Analysis failed. Please try again.",
         });
+        if (json.limitReached) {
+          setLimitData((prev) =>
+            prev ? { ...prev, limitReached: true } : prev
+          );
+        }
         return;
       }
 
@@ -152,6 +192,9 @@ export default function ResumeAnalyzePage({ userName }: Props) {
         status: "success",
         result: json,
       });
+
+      // Refresh limit info
+      fetchUserLimit();
     } catch {
       setAnalysisState({
         status: "error",
@@ -208,6 +251,12 @@ export default function ResumeAnalyzePage({ userName }: Props) {
           </a>
           <div className="flex items-center gap-4">
             <a
+              href="/dashboard/history"
+              className="text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+            >
+              History
+            </a>
+            <a
               href="/dashboard"
               className="text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
             >
@@ -226,14 +275,66 @@ export default function ResumeAnalyzePage({ userName }: Props) {
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col gap-8">
         {/* Page title */}
-        <div className="animate-slide-up">
-          <h1 className="text-3xl font-bold tracking-tight">
-            Analyze Your Resume, {firstName} 👋
-          </h1>
-          <p className="text-[var(--muted-foreground)] mt-1">
-            Upload your resume, paste the target job description, and get instant AI-powered match feedback.
-          </p>
+        <div className="animate-slide-up flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">
+              Analyze Your Resume, {firstName} 👋
+            </h1>
+            <p className="text-[var(--muted-foreground)] mt-1">
+              Upload your resume, paste the target job description, and get instant AI-powered match feedback.
+            </p>
+          </div>
+
+          {limitData && (
+            <div className="px-3.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs flex items-center gap-2 font-medium">
+              <span className="text-[var(--muted-foreground)]">Monthly Usage:</span>
+              <span className="font-bold text-[var(--foreground)]">
+                {limitData.analysesThisMonth} / {limitData.limit}
+              </span>
+            </div>
+          )}
         </div>
+
+        {/* Free-tier limit reached warning banner */}
+        {limitData?.limitReached && (
+          <div
+            id="limit-reached-banner"
+            className="flex items-start justify-between gap-4 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 animate-fade-in shadow-sm"
+          >
+            <div className="flex items-start gap-3">
+              <span className="text-amber-500 mt-0.5 flex-shrink-0">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={1.5}
+                  stroke="currentColor"
+                  className="w-6 h-6"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
+                  />
+                </svg>
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                  Monthly Free Limit Reached (5/5 Analyses Used)
+                </h3>
+                <p className="text-xs text-amber-700 dark:text-amber-400 mt-1 leading-relaxed max-w-lg">
+                  You have used all 5 free analyses for this month. Upgrade to Pro for unlimited resume scans and deeper ATS insights.
+                </p>
+              </div>
+            </div>
+            <a
+              href="/#pricing"
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors flex-shrink-0"
+            >
+              Upgrade to Pro →
+            </a>
+          </div>
+        )}
 
         {/* Upload zone */}
         <div className="animate-fade-in">
@@ -448,7 +549,9 @@ export default function ResumeAnalyzePage({ userName }: Props) {
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             <p className="text-xs text-[var(--muted-foreground)]">
-              {state.status !== "success" && !jobDescription.trim()
+              {limitData?.limitReached
+                ? "Monthly limit reached (5/5). Upgrade to Pro to perform more analyses."
+                : state.status !== "success" && !jobDescription.trim()
                 ? "Upload a resume and paste a job description to activate analysis."
                 : state.status !== "success"
                 ? "Please upload a resume first."
@@ -539,19 +642,21 @@ export default function ResumeAnalyzePage({ userName }: Props) {
             </span>
             <div className="flex-1">
               <h3 className="text-sm font-bold text-red-800 dark:text-red-300">
-                Analysis Failed
+                Analysis Error
               </h3>
               <p className="text-sm text-red-600 dark:text-red-400 mt-1 leading-relaxed">
                 {analysisState.message}
               </p>
             </div>
-            <button
-              id="btn-retry-analysis"
-              onClick={handleAnalyze}
-              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex-shrink-0"
-            >
-              Try again
-            </button>
+            {!limitData?.limitReached && (
+              <button
+                id="btn-retry-analysis"
+                onClick={handleAnalyze}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex-shrink-0"
+              >
+                Try again
+              </button>
+            )}
           </div>
         )}
 
@@ -567,15 +672,23 @@ export default function ResumeAnalyzePage({ userName }: Props) {
                   Analysis Results
                 </h2>
                 <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
-                  Detailed evaluation of your resume against the target role.
+                  Detailed evaluation of your resume against the target role (Saved to history).
                 </p>
               </div>
-              <button
-                onClick={() => setAnalysisState({ status: "idle" })}
-                className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline"
-              >
-                Clear results
-              </button>
+              <div className="flex items-center gap-3">
+                <a
+                  href="/dashboard/history"
+                  className="text-xs text-brand-600 dark:text-brand-400 font-semibold hover:underline"
+                >
+                  View All History →
+                </a>
+                <button
+                  onClick={() => setAnalysisState({ status: "idle" })}
+                  className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline"
+                >
+                  Clear results
+                </button>
+              </div>
             </div>
 
             {/* 1. Overall Match Score & ATS Banner */}

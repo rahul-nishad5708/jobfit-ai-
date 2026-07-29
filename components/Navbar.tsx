@@ -40,6 +40,13 @@ export function Navbar() {
           ) : session?.user ? (
             <>
               <Link
+                href="/dashboard/history"
+                id="nav-history-link"
+                className="hidden sm:inline-block text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+              >
+                History
+              </Link>
+              <Link
                 href="/dashboard"
                 id="nav-dashboard-link"
                 className="hidden sm:flex items-center gap-2 text-sm font-medium hover:text-brand-600 transition-colors"

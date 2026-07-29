@@ -19,9 +19,23 @@ model User {
   createdAt         DateTime  @default(now())
   subscriptionTier  String    @default("free") // "free" or "pro"
   analysesThisMonth Int       @default(0)
+  lastAnalysisReset DateTime? @default(now())
   
   accounts          Account[]
   sessions          Session[]
+  analyses          Analysis[]
+}
+
+model Analysis {
+  id             String   @id @default(cuid())
+  userId         String
+  resumeFileName String
+  jobTitle       String?
+  matchScore     Int
+  fullResultJson Json
+  createdAt      DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Account {
