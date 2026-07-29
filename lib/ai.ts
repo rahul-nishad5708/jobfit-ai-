@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 
 export interface AnalysisOptions {
   jobDescription: string;
@@ -114,21 +114,22 @@ export async function analyzeJobFit(options: AnalysisOptions): Promise<AnalysisR
     );
   }
 
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: "gemini-2.5-flash",
-    generationConfig: {
-      responseMimeType: "application/json",
-    },
-  });
+  const ai = new GoogleGenAI({ apiKey });
+  const modelName = "gemini-3.5-flash-lite";
 
   const promptContent = `${SYSTEM_PROMPT}\n\nJOB DESCRIPTION:\n${options.jobDescription}\n\nEXTRACTED RESUME TEXT:\n${options.resumeText}`;
 
   // Attempt 1
   let rawResponseText = "";
   try {
-    const result = await model.generateContent(promptContent);
-    rawResponseText = result.response.text();
+    const response = await ai.models.generateContent({
+      model: modelName,
+      contents: promptContent,
+      config: {
+        responseMimeType: "application/json",
+      },
+    });
+    rawResponseText = response.text ?? "";
     return parseAIResponse(rawResponseText);
   } catch (attempt1Error) {
     console.warn(
@@ -145,8 +146,14 @@ Return ONLY raw valid JSON with no markdown wrapping or text.
 
 ${SYSTEM_PROMPT}\n\nJOB DESCRIPTION:\n${options.jobDescription}\n\nEXTRACTED RESUME TEXT:\n${options.resumeText}`;
 
-      const retryResult = await model.generateContent(retryPrompt);
-      const retryResponseText = retryResult.response.text();
+      const retryResponse = await ai.models.generateContent({
+        model: modelName,
+        contents: retryPrompt,
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+      const retryResponseText = retryResponse.text ?? "";
       return parseAIResponse(retryResponseText);
     } catch (attempt2Error) {
       console.error("Retry attempt to call/parse Gemini response also failed:", attempt2Error);
