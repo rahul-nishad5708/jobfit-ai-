@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, DragEvent, ChangeEvent } from "react";
+import { AnalysisResponse } from "@/lib/ai";
 
 interface Props {
   userName: string;
@@ -12,6 +13,12 @@ type UploadState =
   | { status: "success"; text: string; fileName: string }
   | { status: "error"; message: string };
 
+type AnalysisState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; result: AnalysisResponse }
+  | { status: "error"; message: string };
+
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_EXTS = [".pdf", ".docx"];
 const ALLOWED_MIMES = [
@@ -21,6 +28,11 @@ const ALLOWED_MIMES = [
 
 export default function ResumeAnalyzePage({ userName }: Props) {
   const [state, setState] = useState<UploadState>({ status: "idle" });
+  const [jobDescription, setJobDescription] = useState("");
+  const [analysisState, setAnalysisState] = useState<AnalysisState>({
+    status: "idle",
+  });
+
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -44,6 +56,7 @@ export default function ResumeAnalyzePage({ userName }: Props) {
     }
 
     setState({ status: "loading" });
+    setAnalysisState({ status: "idle" });
 
     const formData = new FormData();
     formData.append("file", file);
@@ -80,7 +93,6 @@ export default function ResumeAnalyzePage({ userName }: Props) {
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) processFile(file);
-    // Reset input so same file can be re-uploaded if user clears and re-tries
     e.target.value = "";
   };
 
@@ -100,7 +112,85 @@ export default function ResumeAnalyzePage({ userName }: Props) {
 
   const reset = () => {
     setState({ status: "idle" });
+    setAnalysisState({ status: "idle" });
     if (inputRef.current) inputRef.current.value = "";
+  };
+
+  const canAnalyze =
+    state.status === "success" &&
+    state.text.trim().length > 0 &&
+    jobDescription.trim().length > 0;
+
+  const handleAnalyze = async () => {
+    if (!canAnalyze || state.status !== "success") return;
+
+    setAnalysisState({ status: "loading" });
+
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          resumeText: state.text,
+          jobDescription: jobDescription.trim(),
+        }),
+      });
+
+      const json = await res.json();
+
+      if (!res.ok || json.error) {
+        setAnalysisState({
+          status: "error",
+          message: json.error ?? "Analysis failed. Please try again.",
+        });
+        return;
+      }
+
+      setAnalysisState({
+        status: "success",
+        result: json,
+      });
+    } catch {
+      setAnalysisState({
+        status: "error",
+        message:
+          "Network error or timeout occurred while contacting AI service. Please try again.",
+      });
+    }
+  };
+
+  // Helper styling for score ring & badge
+  const getScoreBadgeStyles = (score: number) => {
+    if (score >= 70) {
+      return {
+        bg: "bg-emerald-50 dark:bg-emerald-950/30",
+        border: "border-emerald-500",
+        text: "text-emerald-700 dark:text-emerald-400",
+        badgeBg: "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800",
+        label: "Strong Fit",
+        ringColor: "#10b981",
+      };
+    }
+    if (score >= 40) {
+      return {
+        bg: "bg-amber-50 dark:bg-amber-950/30",
+        border: "border-amber-500",
+        text: "text-amber-700 dark:text-amber-400",
+        badgeBg: "bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800",
+        label: "Moderate Fit",
+        ringColor: "#f59e0b",
+      };
+    }
+    return {
+      bg: "bg-red-50 dark:bg-red-950/30",
+      border: "border-red-500",
+      text: "text-red-700 dark:text-red-400",
+      badgeBg: "bg-red-100 dark:bg-red-900/50 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800",
+      label: "Low Fit",
+      ringColor: "#ef4444",
+    };
   };
 
   return (
@@ -134,14 +224,14 @@ export default function ResumeAnalyzePage({ userName }: Props) {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col gap-8">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col gap-8">
         {/* Page title */}
         <div className="animate-slide-up">
           <h1 className="text-3xl font-bold tracking-tight">
             Analyze Your Resume, {firstName} 👋
           </h1>
           <p className="text-[var(--muted-foreground)] mt-1">
-            Upload your resume and we&apos;ll extract the text to check it parsed correctly.
+            Upload your resume, paste the target job description, and get instant AI-powered match feedback.
           </p>
         </div>
 
@@ -208,7 +298,7 @@ export default function ResumeAnalyzePage({ userName }: Props) {
           </div>
         </div>
 
-        {/* --- Loading spinner --- */}
+        {/* --- Loading spinner for file upload --- */}
         {state.status === "loading" && (
           <div className="flex flex-col items-center justify-center gap-4 py-6 animate-fade-in">
             <div className="relative h-12 w-12">
@@ -221,7 +311,7 @@ export default function ResumeAnalyzePage({ userName }: Props) {
           </div>
         )}
 
-        {/* --- Error message --- */}
+        {/* --- Error message for file upload --- */}
         {state.status === "error" && (
           <div
             id="upload-error"
@@ -313,7 +403,7 @@ export default function ResumeAnalyzePage({ userName }: Props) {
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-medium text-[var(--foreground)]">
-                  Extracted Text Preview
+                  Extracted Resume Text
                 </label>
                 <span className="text-xs text-[var(--muted-foreground)]">
                   {state.text.length.toLocaleString()} characters
@@ -323,13 +413,409 @@ export default function ResumeAnalyzePage({ userName }: Props) {
                 id="extracted-text-preview"
                 readOnly
                 value={state.text}
-                className="w-full h-96 resize-none rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-mono leading-relaxed p-4 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent scrollbar-thin overflow-y-auto"
+                className="w-full h-48 resize-none rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-mono leading-relaxed p-4 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent scrollbar-thin overflow-y-auto"
                 aria-label="Extracted resume text"
               />
-              <p className="text-xs text-[var(--muted-foreground)]">
-                This is the raw text parsed from your resume. If it looks correct, you&apos;re ready for the next step.
+            </div>
+          </div>
+        )}
+
+        {/* --- Job Description Textarea & Analyze Action Section --- */}
+        <div className="flex flex-col gap-4 animate-slide-up border-t border-[var(--border)] pt-8 mt-2">
+          <div>
+            <label
+              htmlFor="job-description-input"
+              className="text-base font-semibold text-[var(--foreground)] flex items-center gap-2"
+            >
+              Job Description
+              <span className="text-xs font-normal text-[var(--muted-foreground)]">
+                (Required for fit analysis)
+              </span>
+            </label>
+            <p className="text-xs text-[var(--muted-foreground)] mt-1">
+              Paste the full job posting or description below to compare against your resume.
+            </p>
+          </div>
+
+          <textarea
+            id="job-description-input"
+            value={jobDescription}
+            onChange={(e) => setJobDescription(e.target.value)}
+            placeholder="Paste the job description here (responsibilities, required qualifications, key skills)..."
+            rows={6}
+            className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm leading-relaxed p-4 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-all placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
+          />
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <p className="text-xs text-[var(--muted-foreground)]">
+              {state.status !== "success" && !jobDescription.trim()
+                ? "Upload a resume and paste a job description to activate analysis."
+                : state.status !== "success"
+                ? "Please upload a resume first."
+                : !jobDescription.trim()
+                ? "Please paste a job description."
+                : "Ready to analyze!"}
+            </p>
+
+            <button
+              id="btn-analyze"
+              onClick={handleAnalyze}
+              disabled={!canAnalyze || analysisState.status === "loading"}
+              className={[
+                "w-full sm:w-auto px-8 py-3 rounded-xl font-semibold text-sm shadow-sm transition-all duration-200 flex items-center justify-center gap-2",
+                canAnalyze && analysisState.status !== "loading"
+                  ? "bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white cursor-pointer"
+                  : "bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 cursor-not-allowed opacity-70",
+              ].join(" ")}
+            >
+              {analysisState.status === "loading" ? (
+                <>
+                  <svg
+                    className="animate-spin h-4 w-4 text-white"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                    />
+                  </svg>
+                  <span>Analyzing Match...</span>
+                </>
+              ) : (
+                <>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={1.5}
+                    stroke="currentColor"
+                    className="w-4 h-4"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z"
+                    />
+                  </svg>
+                  <span>Analyze Fit</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* --- Analysis Error Banner with Try Again --- */}
+        {analysisState.status === "error" && (
+          <div
+            id="analysis-error"
+            className="flex items-start gap-4 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded-xl p-5 animate-fade-in mt-4"
+          >
+            <span className="text-red-500 mt-0.5 flex-shrink-0">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+                className="w-6 h-6"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
+                />
+              </svg>
+            </span>
+            <div className="flex-1">
+              <h3 className="text-sm font-bold text-red-800 dark:text-red-300">
+                Analysis Failed
+              </h3>
+              <p className="text-sm text-red-600 dark:text-red-400 mt-1 leading-relaxed">
+                {analysisState.message}
               </p>
             </div>
+            <button
+              id="btn-retry-analysis"
+              onClick={handleAnalyze}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors flex-shrink-0"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {/* --- Analysis Results Section --- */}
+        {analysisState.status === "success" && (
+          <div
+            id="analysis-results"
+            className="animate-slide-up flex flex-col gap-8 border-t border-[var(--border)] pt-8 mt-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight">
+                  Analysis Results
+                </h2>
+                <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
+                  Detailed evaluation of your resume against the target role.
+                </p>
+              </div>
+              <button
+                onClick={() => setAnalysisState({ status: "idle" })}
+                className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] underline"
+              >
+                Clear results
+              </button>
+            </div>
+
+            {/* 1. Overall Match Score & ATS Banner */}
+            {(() => {
+              const styles = getScoreBadgeStyles(
+                analysisState.result.matchScore
+              );
+              const circumference = 2 * Math.PI * 40;
+              const strokeDashoffset =
+                circumference -
+                (analysisState.result.matchScore / 100) * circumference;
+
+              return (
+                <div
+                  className={`rounded-2xl p-6 border ${styles.border} ${styles.bg} flex flex-col sm:flex-row items-center justify-between gap-6 shadow-sm`}
+                >
+                  <div className="flex items-center gap-6">
+                    {/* Ring progress chart */}
+                    <div className="relative w-24 h-24 flex items-center justify-center flex-shrink-0">
+                      <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r="40"
+                          className="stroke-zinc-200 dark:stroke-zinc-800"
+                          strokeWidth="8"
+                          fill="transparent"
+                        />
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r="40"
+                          stroke={styles.ringColor}
+                          strokeWidth="8"
+                          strokeDasharray={circumference}
+                          strokeDashoffset={strokeDashoffset}
+                          strokeLinecap="round"
+                          fill="transparent"
+                          className="transition-all duration-1000 ease-out"
+                        />
+                      </svg>
+                      <span className={`absolute text-2xl font-extrabold ${styles.text}`}>
+                        {analysisState.result.matchScore}%
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${styles.badgeBg}`}
+                        >
+                          {styles.label}
+                        </span>
+                        <span className="text-xs text-[var(--muted-foreground)] font-medium">
+                          Match Score
+                        </span>
+                      </div>
+                      <h3 className="text-xl font-bold mt-1 text-[var(--foreground)]">
+                        {analysisState.result.matchScore >= 70
+                          ? "Great Alignment with Job Role"
+                          : analysisState.result.matchScore >= 40
+                          ? "Moderate Alignment — Key Gaps Found"
+                          : "Significant Alignment Gaps"}
+                      </h3>
+                      <p className="text-xs text-[var(--muted-foreground)] mt-1 max-w-md">
+                        {analysisState.result.matchScore >= 70
+                          ? "Your experience and technical skills match the majority of job requirements."
+                          : analysisState.result.matchScore >= 40
+                          ? "You possess core foundations, but missing key skills and bullet point tweaks can improve your fit."
+                          : "Consider tailoring bullet points and incorporating essential keywords to boost your match score."}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* ATS Pill */}
+                  <div className="flex sm:flex-col items-center sm:items-end gap-2 border-t sm:border-t-0 sm:border-l border-[var(--border)] pt-4 sm:pt-0 sm:pl-6 w-full sm:w-auto justify-between">
+                    <span className="text-xs text-[var(--muted-foreground)] font-medium">
+                      ATS Readability
+                    </span>
+                    {analysisState.result.atsFriendly ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={2}
+                          stroke="currentColor"
+                          className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="m4.5 12.75 6 6 9-13.5"
+                          />
+                        </svg>
+                        ATS Friendly
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={2}
+                          stroke="currentColor"
+                          className="w-4 h-4 text-red-600 dark:text-red-400"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"
+                          />
+                        </svg>
+                        ATS Issues Detected
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 2. Missing Keywords */}
+            <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <span className="h-7 w-7 rounded-lg bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center text-sm font-bold">
+                  🔑
+                </span>
+                <div>
+                  <h3 className="font-bold text-base text-[var(--foreground)]">
+                    Missing Keywords
+                  </h3>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Adding these skills or terms to your resume can significantly improve ATS screening filters.
+                  </p>
+                </div>
+              </div>
+
+              {analysisState.result.missingKeywords.length > 0 ? (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {analysisState.result.missingKeywords.map((keyword, index) => (
+                    <span
+                      key={index}
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 shadow-2xs"
+                    >
+                      + {keyword}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 text-xs text-[var(--muted-foreground)]">
+                  🎉 No critical keywords missing! Your resume covers key terminology from the job description.
+                </div>
+              )}
+            </div>
+
+            {/* 3. Weak Bullet Points Comparison Cards */}
+            <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <span className="h-7 w-7 rounded-lg bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center text-sm font-bold">
+                  ✍️
+                </span>
+                <div>
+                  <h3 className="font-bold text-base text-[var(--foreground)]">
+                    Bullet Point Enhancements
+                  </h3>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Before and after suggestions to transform passive bullet points into impactful achievements.
+                  </p>
+                </div>
+              </div>
+
+              {analysisState.result.weakBulletPoints.length > 0 ? (
+                <div className="flex flex-col gap-4 pt-2">
+                  {analysisState.result.weakBulletPoints.map((item, index) => (
+                    <div
+                      key={index}
+                      className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 rounded-xl bg-zinc-50 dark:bg-zinc-900/40 border border-[var(--border)]"
+                    >
+                      {/* Original */}
+                      <div className="flex flex-col gap-1.5 bg-red-50/50 dark:bg-red-950/20 border border-red-200/60 dark:border-red-900/30 p-3.5 rounded-lg">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-red-600 dark:text-red-400 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                          Original Bullet
+                        </span>
+                        <p className="text-xs text-[var(--foreground)] leading-relaxed italic">
+                          &ldquo;{item.original}&rdquo;
+                        </p>
+                      </div>
+
+                      {/* Suggestion */}
+                      <div className="flex flex-col gap-1.5 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/30 p-3.5 rounded-lg">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          Suggested Enhancement
+                        </span>
+                        <p className="text-xs text-[var(--foreground)] leading-relaxed font-medium">
+                          &ldquo;{item.suggestion}&rdquo;
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 text-xs text-[var(--muted-foreground)]">
+                  ✨ No weak bullet points detected! Your resume bullets are action-oriented and clear.
+                </div>
+              )}
+            </div>
+
+            {/* 4. ATS Issues Warning List */}
+            {(!analysisState.result.atsFriendly ||
+              analysisState.result.atsIssues.length > 0) && (
+              <div className="bg-red-50/50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="h-7 w-7 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 flex items-center justify-center text-sm font-bold">
+                    ⚠️
+                  </span>
+                  <div>
+                    <h3 className="font-bold text-base text-red-800 dark:text-red-300">
+                      ATS Formatting & Parser Warnings
+                    </h3>
+                    <p className="text-xs text-red-600 dark:text-red-400">
+                      Fix these formatting issues to ensure automated systems process your resume accurately.
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="flex flex-col gap-2 pt-1">
+                  {analysisState.result.atsIssues.map((issue, index) => (
+                    <li
+                      key={index}
+                      className="flex items-start gap-2.5 text-xs text-red-700 dark:text-red-300 leading-relaxed bg-white/60 dark:bg-zinc-900/40 p-3 rounded-xl border border-red-100 dark:border-red-900/40"
+                    >
+                      <span className="text-red-500 font-bold mt-0.5">•</span>
+                      <span>{issue}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
       </main>
