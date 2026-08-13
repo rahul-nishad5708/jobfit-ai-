@@ -1,3 +1,8 @@
+/**
+ * NOTE: The application uses a standard one-time payment model via Razorpay Orders API.
+ * Subscription events (`subscription.*`) are no longer actively used for Pro access entitlement,
+ * but this route is retained in case subscription functionality is revisited in the future.
+ */
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import crypto from "crypto";

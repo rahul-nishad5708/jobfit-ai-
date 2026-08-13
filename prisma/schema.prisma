@@ -23,6 +23,7 @@ model User {
   razorpayCustomerId      String?
   razorpaySubscriptionId  String?
   subscriptionStatus      String    @default("none") // "none" | "active" | "halted" | "cancelled"
+  proExpiresAt            DateTime?
 
   accounts                Account[]
   sessions                Session[]

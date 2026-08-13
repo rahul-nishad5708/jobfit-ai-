@@ -46,24 +46,26 @@ export default function ProUpgradeButton({ userEmail, userName, razorpayKeyId }:
         return;
       }
 
-      // 2. Create subscription on the server
-      const createRes = await fetch("/api/razorpay/create-subscription", {
+      // 2. Create order on the server
+      const createRes = await fetch("/api/razorpay/create-order", {
         method: "POST",
       });
       const createData = await createRes.json();
 
-      if (!createRes.ok || !createData.subscriptionId) {
-        setError(createData.error ?? "Failed to create subscription. Please try again.");
+      if (!createRes.ok || !createData.orderId) {
+        setError(createData.error ?? "Failed to create order. Please try again.");
         setLoading(false);
         return;
       }
 
-      // 3. Open Razorpay checkout modal
+      // 3. Open Razorpay checkout modal (One-time payment order)
       const options = {
         key: razorpayKeyId,
-        subscription_id: createData.subscriptionId,
+        amount: createData.amount,
+        currency: createData.currency,
+        order_id: createData.orderId,
         name: "JobFit AI",
-        description: "Pro Plan — Unlimited Resume Analyses",
+        description: "Pro Plan — 30 Days Unlimited Resume Analyses",
         image: "/favicon.ico",
         prefill: {
           email: userEmail,
@@ -74,7 +76,7 @@ export default function ProUpgradeButton({ userEmail, userName, razorpayKeyId }:
         },
         handler: async (response: {
           razorpay_payment_id: string;
-          razorpay_subscription_id: string;
+          razorpay_order_id: string;
           razorpay_signature: string;
         }) => {
           // 4. Verify signature server-side
@@ -83,7 +85,7 @@ export default function ProUpgradeButton({ userEmail, userName, razorpayKeyId }:
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_subscription_id: response.razorpay_subscription_id,
+              razorpay_order_id: response.razorpay_order_id,
               razorpay_signature: response.razorpay_signature,
             }),
           });

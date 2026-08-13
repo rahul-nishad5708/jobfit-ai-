@@ -102,7 +102,7 @@ CRITICAL: Return ONLY valid JSON with this exact structure, nothing else. No mar
   "atsIssues": []
 }`;
 
-export async function analyzeJobFit(options: AnalysisOptions): Promise<AnalysisResponse> {
+function getApiKey(): string {
   const apiKey =
     process.env.GEMINI_API_KEY ||
     process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
@@ -113,9 +113,13 @@ export async function analyzeJobFit(options: AnalysisOptions): Promise<AnalysisR
       "GEMINI_API_KEY is not configured in environment variables. Please set GEMINI_API_KEY in your .env file."
     );
   }
+  return apiKey;
+}
 
-  const ai = new GoogleGenAI({ apiKey });
-  const modelName = "gemini-3.5-flash-lite";
+const MODEL_NAME = "gemini-3.5-flash-lite";
+
+export async function analyzeJobFit(options: AnalysisOptions): Promise<AnalysisResponse> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
 
   const promptContent = `${SYSTEM_PROMPT}\n\nJOB DESCRIPTION:\n${options.jobDescription}\n\nEXTRACTED RESUME TEXT:\n${options.resumeText}`;
 
@@ -123,7 +127,7 @@ export async function analyzeJobFit(options: AnalysisOptions): Promise<AnalysisR
   let rawResponseText = "";
   try {
     const response = await ai.models.generateContent({
-      model: modelName,
+      model: MODEL_NAME,
       contents: promptContent,
       config: {
         responseMimeType: "application/json",
@@ -147,7 +151,7 @@ Return ONLY raw valid JSON with no markdown wrapping or text.
 ${SYSTEM_PROMPT}\n\nJOB DESCRIPTION:\n${options.jobDescription}\n\nEXTRACTED RESUME TEXT:\n${options.resumeText}`;
 
       const retryResponse = await ai.models.generateContent({
-        model: modelName,
+        model: MODEL_NAME,
         contents: retryPrompt,
         config: {
           responseMimeType: "application/json",
@@ -165,6 +169,35 @@ ${SYSTEM_PROMPT}\n\nJOB DESCRIPTION:\n${options.jobDescription}\n\nEXTRACTED RES
   }
 }
 
+/**
+ * Streams raw text chunks from Gemini using generateContentStream.
+ * Yields each text chunk as it arrives so the caller can forward it
+ * to the client via Server-Sent Events.
+ */
+export async function* analyzeJobFitStream(
+  options: AnalysisOptions
+): AsyncGenerator<string> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+
+  const promptContent = `${SYSTEM_PROMPT}\n\nJOB DESCRIPTION:\n${options.jobDescription}\n\nEXTRACTED RESUME TEXT:\n${options.resumeText}`;
+
+  const stream = await ai.models.generateContentStream({
+    model: MODEL_NAME,
+    contents: promptContent,
+    config: {
+      responseMimeType: "application/json",
+    },
+  });
+
+  for await (const chunk of stream) {
+    const text = chunk.text ?? "";
+    if (text) {
+      yield text;
+    }
+  }
+}
+
 export const aiClient = {
   analyzeJobFit,
+  analyzeJobFitStream,
 };

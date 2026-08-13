@@ -123,11 +123,11 @@ export default async function PricingPage() {
                 Pro
               </span>
               <div className="flex items-end gap-1">
-                <span className="text-4xl font-extrabold tracking-tight">₹499</span>
-                <span className="text-sm text-[var(--muted-foreground)] pb-1">/month</span>
+                <span className="text-4xl font-extrabold tracking-tight">₹199</span>
+                <span className="text-sm text-[var(--muted-foreground)] pb-1">/ 30 days</span>
               </div>
               <p className="text-sm text-[var(--muted-foreground)]">
-                Unlimited analyses. Land more interviews.
+                Unlimited analyses for 30 days. Land more interviews.
               </p>
             </div>
 
@@ -176,8 +176,8 @@ export default async function PricingPage() {
           <h2 className="text-xl font-bold text-center">Common questions</h2>
           {[
             {
-              q: "How does billing work?",
-              a: "You're billed monthly via Razorpay. You can cancel anytime and keep Pro access until the end of your billing period.",
+              q: "How does payment work?",
+              a: "You pay a one-time fee via Razorpay for 30 days of unlimited Pro access. There are no recurring auto-debits or subscriptions.",
             },
             {
               q: "What payment methods are accepted?",

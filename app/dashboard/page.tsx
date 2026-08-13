@@ -3,7 +3,6 @@ import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { checkAndResetUserLimit } from "@/lib/userLimit";
-import CancelSubscriptionButton from "@/components/CancelSubscriptionButton";
 import ProUpgradeButton from "@/components/ProUpgradeButton";
 
 export default async function DashboardPage() {
@@ -23,7 +22,7 @@ export default async function DashboardPage() {
       name: true,
       email: true,
       subscriptionTier: true,
-      subscriptionStatus: true,
+      proExpiresAt: true,
       analysesThisMonth: true,
       createdAt: true,
     },
@@ -33,16 +32,14 @@ export default async function DashboardPage() {
   const razorpayKeyId = process.env.RAZORPAY_KEY_ID ?? "";
   const userEmail = session.user.email ?? "";
   const userName = session.user.name ?? userEmail;
-  const subscriptionStatus = user?.subscriptionStatus ?? "none";
 
-  const statusLabel: Record<string, { label: string; color: string }> = {
-    active: { label: "Active", color: "text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800" },
-    halted: { label: "Halted (Payment Failed)", color: "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800" },
-    cancelled: { label: "Cancelled", color: "text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700" },
-    none: { label: "Free Plan", color: "text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700" },
-  };
-
-  const currentStatus = statusLabel[subscriptionStatus] ?? statusLabel.none;
+  const proExpiresFormatted = user?.proExpiresAt
+    ? new Date(user.proExpiresAt).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    : null;
 
   return (
     <div className="min-h-screen bg-background radial-grid">
@@ -169,10 +166,16 @@ export default async function DashboardPage() {
                 </span>
               </div>
               <div className="flex justify-between py-2 border-b border-[var(--border)]">
-                <span className="text-[var(--muted-foreground)]">Subscription status</span>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${currentStatus.color}`}>
-                  {currentStatus.label}
-                </span>
+                <span className="text-[var(--muted-foreground)]">Status</span>
+                {isPro ? (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-semibold border text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800">
+                    Pro until {proExpiresFormatted}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-semibold border text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
+                    Free Plan
+                  </span>
+                )}
               </div>
               <div className="flex justify-between py-2">
                 <span className="text-[var(--muted-foreground)]">Analyses this month</span>
@@ -197,51 +200,13 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        {/* Subscription Management — shown only for Pro/halted users */}
-        {(isPro || subscriptionStatus === "halted") && (
-          <div className="animate-fade-in bg-[var(--card)] border border-[var(--border)] rounded-xl p-6 flex flex-col gap-5">
-            <div className="flex items-start justify-between gap-4 flex-wrap">
-              <div>
-                <h2 className="font-semibold text-lg">Manage Subscription</h2>
-                <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
-                  Your current Pro subscription details and controls.
-                </p>
-              </div>
-              <span className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${currentStatus.color}`}>
-                {currentStatus.label}
-              </span>
-            </div>
-
-            {subscriptionStatus === "halted" && (
-              <div className="flex items-start gap-3 p-4 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-xl text-sm text-amber-800 dark:text-amber-300">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 flex-shrink-0 mt-0.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
-                </svg>
-                <div>
-                  <p className="font-semibold">Payment issue detected</p>
-                  <p className="text-xs mt-0.5 opacity-80">
-                    Your last payment failed. Razorpay will retry automatically. Please ensure your payment method is valid to avoid losing Pro access.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
-              <p className="text-xs text-[var(--muted-foreground)]">
-                Cancellations take effect at the end of your current billing period. You&apos;ll keep Pro access until then.
-              </p>
-              <CancelSubscriptionButton subscriptionStatus={subscriptionStatus} />
-            </div>
-          </div>
-        )}
-
         {/* Upgrade CTA — shown only for free users */}
-        {!isPro && subscriptionStatus !== "halted" && (
+        {!isPro && (
           <div className="animate-fade-in bg-gradient-to-r from-brand-600 to-brand-500 rounded-xl p-6 flex flex-col sm:flex-row items-center justify-between gap-6 text-white shadow-md">
             <div>
               <h2 className="font-bold text-xl">Unlock unlimited analyses with Pro</h2>
               <p className="text-sm mt-1 opacity-90">
-                Run as many resume checks as you need — no monthly cap, no waiting.
+                Get 30 days of unlimited resume checks — no monthly cap, no waiting.
               </p>
             </div>
             <div className="flex-shrink-0 w-full sm:w-56">
@@ -318,7 +283,7 @@ export default async function DashboardPage() {
                 <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
                   {isPro
                     ? "See what's included in your Pro plan."
-                    : "Get unlimited analyses with a Pro subscription."}
+                    : "Get 30 days of unlimited analyses with Pro."}
                 </p>
               </div>
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-[var(--muted-foreground)] group-hover:translate-x-1 transition-transform flex-shrink-0">

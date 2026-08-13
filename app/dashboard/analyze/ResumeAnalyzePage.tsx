@@ -16,6 +16,7 @@ type UploadState =
 type AnalysisState =
   | { status: "idle" }
   | { status: "loading" }
+  | { status: "streaming"; raw: string }
   | { status: "success"; result: AnalysisResponse }
   | { status: "error"; message: string };
 
@@ -146,6 +147,36 @@ export default function ResumeAnalyzePage({ userName }: Props) {
     jobDescription.trim().length > 0 &&
     !limitData?.limitReached;
 
+  // ── SSE line parser ───────────────────────────────────────────────────────
+  // The backend emits lines like:
+  //   event: chunk\ndata: {"text":"..."}\n\n
+  //   event: done\ndata: {...full result...}\n\n
+  //   event: error\ndata: {"error":"..."}\n\n
+  // We parse these out of a raw text buffer.
+  function parseSseBuffer(
+    buffer: string
+  ): { events: { event: string; data: string }[]; remainder: string } {
+    const events: { event: string; data: string }[] = [];
+    // Split on double-newline (message boundary)
+    const parts = buffer.split(/\n\n/);
+    // The last element is an incomplete frame — keep it
+    const remainder = parts.pop() ?? "";
+    for (const part of parts) {
+      if (!part.trim()) continue;
+      let event = "message";
+      let data = "";
+      for (const line of part.split("\n")) {
+        if (line.startsWith("event:")) {
+          event = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          data = line.slice(5).trim();
+        }
+      }
+      if (data) events.push({ event, data });
+    }
+    return { events, remainder };
+  }
+
   const handleAnalyze = async () => {
     if (limitData?.limitReached) {
       setAnalysisState({
@@ -163,9 +194,7 @@ export default function ResumeAnalyzePage({ userName }: Props) {
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           resumeText: state.text,
           jobDescription: jobDescription.trim(),
@@ -173,33 +202,68 @@ export default function ResumeAnalyzePage({ userName }: Props) {
         }),
       });
 
-      const json = await res.json();
-
-      if (!res.ok || json.error) {
+      // The server may reject (auth / limit / validation) before opening the
+      // stream — those responses are plain JSON.
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        if (json.limitReached) {
+          setLimitData((prev) => (prev ? { ...prev, limitReached: true } : prev));
+        }
         setAnalysisState({
           status: "error",
           message: json.error ?? "Analysis failed. Please try again.",
         });
-        if (json.limitReached) {
-          setLimitData((prev) =>
-            prev ? { ...prev, limitReached: true } : prev
-          );
-        }
         return;
       }
 
-      setAnalysisState({
-        status: "success",
-        result: json,
-      });
+      // Switch to streaming phase — user will see text appear in real time.
+      setAnalysisState({ status: "streaming", raw: "" });
 
-      // Refresh limit info
-      fetchUserLimit();
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response body to read.");
+
+      const decoder = new TextDecoder();
+      let sseBuffer = "";
+
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        sseBuffer += decoder.decode(value, { stream: true });
+        const { events, remainder } = parseSseBuffer(sseBuffer);
+        sseBuffer = remainder;
+
+        for (const { event, data } of events) {
+          try {
+            const payload = JSON.parse(data);
+
+            if (event === "chunk") {
+              setAnalysisState((prev) =>
+                prev.status === "streaming"
+                  ? { status: "streaming", raw: prev.raw + (payload.text ?? "") }
+                  : prev
+              );
+            } else if (event === "done") {
+              // The full parsed AnalysisResponse object is delivered here.
+              setAnalysisState({ status: "success", result: payload });
+              fetchUserLimit();
+            } else if (event === "error") {
+              setAnalysisState({
+                status: "error",
+                message: payload.error ?? "Analysis failed. Please try again.",
+              });
+            }
+          } catch {
+            // Malformed JSON in a single SSE frame — skip it.
+          }
+        }
+      }
     } catch {
       setAnalysisState({
         status: "error",
         message:
-          "Network error or timeout occurred while contacting AI service. Please try again.",
+          "Network error or stream connection dropped. Please try again.",
       });
     }
   };
@@ -286,12 +350,31 @@ export default function ResumeAnalyzePage({ userName }: Props) {
           </div>
 
           {limitData && (
-            <div className="px-3.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs flex items-center gap-2 font-medium">
-              <span className="text-[var(--muted-foreground)]">Monthly Usage:</span>
-              <span className="font-bold text-[var(--foreground)]">
-                {limitData.analysesThisMonth} / {limitData.limit}
-              </span>
-            </div>
+            limitData.subscriptionTier === "pro" ? (
+              <div className="px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 text-xs flex items-center gap-1.5 font-medium">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M10 1a.75.75 0 0 1 .67.415l2.008 3.895 4.286.623a.75.75 0 0 1 .416 1.279l-3.103 3.023.732 4.269a.75.75 0 0 1-1.088.791L10 13.347l-3.921 2.062a.75.75 0 0 1-1.088-.79l.732-4.27L2.62 7.212a.75.75 0 0 1 .416-1.28l4.286-.622L9.33 1.415A.75.75 0 0 1 10 1Z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+                <span className="font-bold text-amber-700 dark:text-amber-300">Pro</span>
+                <span className="text-amber-600 dark:text-amber-400">— Unlimited</span>
+              </div>
+            ) : (
+              <div className="px-3.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs flex items-center gap-2 font-medium">
+                <span className="text-[var(--muted-foreground)]">Monthly Usage:</span>
+                <span className="font-bold text-[var(--foreground)]">
+                  {limitData.analysesThisMonth} / {limitData.limit}
+                </span>
+              </div>
+            )
           )}
         </div>
 
@@ -563,15 +646,15 @@ export default function ResumeAnalyzePage({ userName }: Props) {
             <button
               id="btn-analyze"
               onClick={handleAnalyze}
-              disabled={!canAnalyze || analysisState.status === "loading"}
+              disabled={!canAnalyze || analysisState.status === "loading" || analysisState.status === "streaming"}
               className={[
                 "w-full sm:w-auto px-8 py-3 rounded-xl font-semibold text-sm shadow-sm transition-all duration-200 flex items-center justify-center gap-2",
-                canAnalyze && analysisState.status !== "loading"
+                canAnalyze && analysisState.status !== "loading" && analysisState.status !== "streaming"
                   ? "bg-brand-600 hover:bg-brand-700 active:scale-[0.99] text-white cursor-pointer"
                   : "bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 cursor-not-allowed opacity-70",
               ].join(" ")}
             >
-              {analysisState.status === "loading" ? (
+              {analysisState.status === "loading" || analysisState.status === "streaming" ? (
                 <>
                   <svg
                     className="animate-spin h-4 w-4 text-white"
@@ -617,6 +700,53 @@ export default function ResumeAnalyzePage({ userName }: Props) {
             </button>
           </div>
         </div>
+
+        {/* --- Streaming View: live raw text from Gemini --- */}
+        {analysisState.status === "streaming" && (
+          <div
+            id="analysis-streaming"
+            className="flex flex-col gap-3 animate-fade-in mt-4"
+          >
+            {/* Header */}
+            <div className="flex items-center gap-2">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-500" />
+              </span>
+              <span className="text-xs font-semibold text-brand-600 dark:text-brand-400">
+                Gemini is analyzing your resume…
+              </span>
+            </div>
+
+            {/* Terminal-style streaming box */}
+            <div className="relative rounded-xl border border-[var(--border)] bg-zinc-950 dark:bg-zinc-950 overflow-hidden shadow-md">
+              {/* Fake terminal bar */}
+              <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-zinc-800 bg-zinc-900">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-500/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/70" />
+                <span className="ml-3 text-[10px] text-zinc-500 font-mono">
+                  gemini · streaming response
+                </span>
+              </div>
+
+              {/* Scrollable raw text */}
+              <pre
+                className="p-4 text-[11px] leading-relaxed font-mono text-emerald-300 overflow-y-auto max-h-52 whitespace-pre-wrap break-all"
+                aria-live="polite"
+                aria-label="Streaming analysis output"
+              >
+                {analysisState.raw || " "}
+                {/* blinking cursor */}
+                <span className="inline-block w-1.5 h-3 bg-emerald-400 ml-0.5 align-middle animate-pulse" />
+              </pre>
+            </div>
+
+            <p className="text-xs text-[var(--muted-foreground)]">
+              Results will appear automatically when generation is complete.
+            </p>
+          </div>
+        )}
 
         {/* --- Analysis Error Banner with Try Again --- */}
         {analysisState.status === "error" && (

@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
 
   let body: {
     razorpay_payment_id?: string;
-    razorpay_subscription_id?: string;
+    razorpay_order_id?: string;
     razorpay_signature?: string;
   };
 
@@ -30,20 +30,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const { razorpay_payment_id, razorpay_subscription_id, razorpay_signature } = body;
+  const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = body;
 
-  if (!razorpay_payment_id || !razorpay_subscription_id || !razorpay_signature) {
+  if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
     return NextResponse.json(
       { error: "Missing required payment verification fields." },
       { status: 400 }
     );
   }
 
-  // --- CRITICAL: Verify HMAC SHA256 signature ---
-  // Razorpay signs: payment_id + "|" + subscription_id
+  // --- CRITICAL: Verify HMAC SHA256 signature for Razorpay Order ---
+  // Razorpay signs: order_id + "|" + payment_id
   const expectedSignature = crypto
     .createHmac("sha256", keySecret)
-    .update(`${razorpay_payment_id}|${razorpay_subscription_id}`)
+    .update(`${razorpay_order_id}|${razorpay_payment_id}`)
     .digest("hex");
 
   if (expectedSignature !== razorpay_signature) {
@@ -54,14 +54,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Signature is valid — mark user as Pro
+  // Signature is valid — grant user Pro access for 30 days
   try {
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+    const proExpiresAt = new Date(Date.now() + THIRTY_DAYS_MS);
+
     await db.user.update({
       where: { id: session.user.id },
       data: {
         subscriptionTier: "pro",
-        subscriptionStatus: "active",
-        razorpaySubscriptionId: razorpay_subscription_id,
+        proExpiresAt,
       },
     });
 

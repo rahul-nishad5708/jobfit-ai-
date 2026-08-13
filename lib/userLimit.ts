@@ -4,6 +4,7 @@ export interface UserLimitInfo {
   id: string;
   subscriptionTier: string;
   subscriptionStatus: string;
+  proExpiresAt: Date | null;
   analysesThisMonth: number;
   lastAnalysisReset: Date | null;
   limitReached: boolean;
@@ -20,6 +21,7 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
       id: true,
       subscriptionTier: true,
       subscriptionStatus: true,
+      proExpiresAt: true,
       analysesThisMonth: true,
       lastAnalysisReset: true,
     },
@@ -27,8 +29,8 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
 
   if (!user) return null;
 
-  // Pro users (active subscription) bypass all limits — return early
-  const isPro = user.subscriptionStatus === "active";
+  // Pro users (proExpiresAt exists and is in the future) bypass limits
+  const isPro = !!user.proExpiresAt && new Date(user.proExpiresAt) > new Date();
 
   const now = new Date();
   const lastReset = user.lastAnalysisReset ? new Date(user.lastAnalysisReset) : new Date(0);
@@ -68,6 +70,7 @@ export async function checkAndResetUserLimit(userId: string): Promise<UserLimitI
     id: user.id,
     subscriptionTier: user.subscriptionTier ?? "free",
     subscriptionStatus: user.subscriptionStatus ?? "none",
+    proExpiresAt: user.proExpiresAt,
     analysesThisMonth,
     lastAnalysisReset,
     limitReached,
