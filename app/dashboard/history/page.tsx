@@ -22,7 +22,7 @@ export default async function HistoryPage() {
     resumeFileName: item.resumeFileName,
     jobTitle: item.jobTitle,
     matchScore: item.matchScore,
-    fullResultJson: item.fullResultJson as any,
+    fullResultJson: item.fullResultJson as AnalysisRecord["fullResultJson"],
     createdAt: item.createdAt.toISOString(),
   }));
 

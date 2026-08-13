@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { razorpay } from "@/lib/razorpay";
 import { db } from "@/lib/db";
 
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -46,10 +46,12 @@ export async function POST(_req: NextRequest) {
       },
       { status: 200 }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Razorpay create-order error:", err);
+    const msg = err instanceof Error ? err.message : "Failed to create order.";
+    const description = (err as { error?: { description?: string } })?.error?.description;
     return NextResponse.json(
-      { error: err?.error?.description ?? err?.message ?? "Failed to create order." },
+      { error: description ?? msg },
       { status: 500 }
     );
   }

@@ -11,6 +11,7 @@ interface Props {
 // Declare Razorpay on window for TypeScript
 declare global {
   interface Window {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     Razorpay: any;
   }
 }
@@ -111,15 +112,15 @@ export default function ProUpgradeButton({ userEmail, userName, razorpayKeyId }:
       };
 
       const rzp = new window.Razorpay(options);
-      rzp.on("payment.failed", (response: any) => {
+      rzp.on("payment.failed", (response: { error?: { description?: string } }) => {
         setError(
           `Payment failed: ${response.error?.description ?? "Unknown error"}. Please try again.`
         );
         setLoading(false);
       });
       rzp.open();
-    } catch (err: any) {
-      setError(err?.message ?? "An unexpected error occurred.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "An unexpected error occurred.");
       setLoading(false);
     }
   };

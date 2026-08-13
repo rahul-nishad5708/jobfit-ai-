@@ -32,7 +32,7 @@ export function parseAIResponse(text: string): AnalysisResponse {
     cleaned = cleaned.slice(startIdx, endIdx + 1);
   }
 
-  let parsed: any;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(cleaned);
   } catch (err) {
@@ -43,30 +43,35 @@ export function parseAIResponse(text: string): AnalysisResponse {
     throw new Error("Parsed JSON is not an object.");
   }
 
+  const p = parsed as Record<string, unknown>;
+
   const matchScore =
-    typeof parsed.matchScore === "number" && !isNaN(parsed.matchScore)
-      ? Math.min(100, Math.max(0, Math.round(parsed.matchScore)))
+    typeof p.matchScore === "number" && !isNaN(p.matchScore)
+      ? Math.min(100, Math.max(0, Math.round(p.matchScore)))
       : 0;
 
-  const missingKeywords = Array.isArray(parsed.missingKeywords)
-    ? parsed.missingKeywords.map((k: any) => String(k).trim()).filter(Boolean)
+  const missingKeywords = Array.isArray(p.missingKeywords)
+    ? p.missingKeywords.map((k: unknown) => String(k).trim()).filter(Boolean)
     : [];
 
-  const weakBulletPoints = Array.isArray(parsed.weakBulletPoints)
-    ? parsed.weakBulletPoints
-        .filter((item: any) => item && typeof item === "object")
-        .map((item: any) => ({
-          original: String(item.original ?? "").trim(),
-          suggestion: String(item.suggestion ?? "").trim(),
-        }))
+  const weakBulletPoints = Array.isArray(p.weakBulletPoints)
+    ? p.weakBulletPoints
+        .filter((item: unknown) => item && typeof item === "object")
+        .map((item: unknown) => {
+          const obj = item as Record<string, unknown>;
+          return {
+            original: String(obj.original ?? "").trim(),
+            suggestion: String(obj.suggestion ?? "").trim(),
+          };
+        })
         .filter((item: { original: string; suggestion: string }) => item.original || item.suggestion)
     : [];
 
   const atsFriendly =
-    typeof parsed.atsFriendly === "boolean" ? parsed.atsFriendly : true;
+    typeof p.atsFriendly === "boolean" ? p.atsFriendly : true;
 
-  const atsIssues = Array.isArray(parsed.atsIssues)
-    ? parsed.atsIssues.map((i: any) => String(i).trim()).filter(Boolean)
+  const atsIssues = Array.isArray(p.atsIssues)
+    ? p.atsIssues.map((i: unknown) => String(i).trim()).filter(Boolean)
     : [];
 
   return {

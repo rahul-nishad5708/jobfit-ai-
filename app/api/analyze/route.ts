@@ -115,10 +115,10 @@ export async function POST(req: NextRequest) {
 
         // Send the fully parsed result as the terminal event.
         send("done", result);
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Analysis stream error:", err);
         send("error", {
-          error: err?.message || "An unexpected error occurred during analysis.",
+          error: err instanceof Error ? err.message : "An unexpected error occurred during analysis.",
         });
       } finally {
         controller.close();

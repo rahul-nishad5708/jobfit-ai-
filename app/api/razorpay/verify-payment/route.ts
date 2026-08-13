@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ success: true }, { status: 200 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("DB update after payment verification failed:", err);
     return NextResponse.json(
       { error: "Payment verified but failed to update account. Contact support." },

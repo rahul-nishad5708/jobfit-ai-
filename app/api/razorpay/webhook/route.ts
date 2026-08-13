@@ -30,9 +30,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 400 });
   }
 
-  let event: any;
+  interface RazorpayWebhookEvent {
+    event?: string;
+    payload?: {
+      subscription?: {
+        entity?: {
+          id?: string;
+          notes?: Record<string, string>;
+        };
+      };
+    };
+  }
+
+  let event: RazorpayWebhookEvent;
   try {
-    event = JSON.parse(rawBody);
+    event = JSON.parse(rawBody) as RazorpayWebhookEvent;
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
   }

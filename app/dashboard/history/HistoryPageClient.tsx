@@ -22,7 +22,7 @@ interface Props {
   analyses: AnalysisRecord[];
 }
 
-export default function HistoryPageClient({ userName, analyses }: Props) {
+export default function HistoryPageClient({ analyses }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(
     analyses.length > 0 ? analyses[0].id : null
   );

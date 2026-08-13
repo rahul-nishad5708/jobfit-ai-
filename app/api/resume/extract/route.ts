@@ -129,9 +129,9 @@ export async function POST(req: NextRequest) {
   );
 }
 
-// Increase body size limit for this route
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
+// Route segment config (App Router)
+// `bodyParser: false` from the old Pages Router config is not needed here —
+// req.formData() in the App Router handles multipart uploads natively.
+export const runtime = "nodejs";
+export const maxDuration = 60;
+

@@ -42,8 +42,8 @@ export default function CancelSubscriptionButton({ subscriptionStatus }: Props) 
       setCancelled(true);
       setLoading(false);
       setConfirmed(false);
-    } catch (err: any) {
-      setError(err?.message ?? "An unexpected error occurred.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "An unexpected error occurred.");
       setLoading(false);
     }
   };

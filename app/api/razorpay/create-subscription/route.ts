@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { razorpay, RAZORPAY_PLAN_ID } from "@/lib/razorpay";
 import { db } from "@/lib/db";
 
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -47,8 +47,9 @@ export async function POST(_req: NextRequest) {
       const customer = await razorpay.customers.create({
         name: user.name ?? user.email ?? "JobFit User",
         email: user.email ?? "",
-        fail_existing: 0, // 0 = don't fail if email already exists, return existing customer
-      } as any);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        fail_existing: 0 as any,
+      });
       customerId = customer.id;
 
       await db.user.update({
@@ -80,10 +81,12 @@ export async function POST(_req: NextRequest) {
       { subscriptionId: subscription.id },
       { status: 200 }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Razorpay create-subscription error:", err);
+    const msg = err instanceof Error ? err.message : "Failed to create subscription.";
+    const description = (err as { error?: { description?: string } })?.error?.description;
     return NextResponse.json(
-      { error: err?.error?.description ?? err?.message ?? "Failed to create subscription." },
+      { error: description ?? msg },
       { status: 500 }
     );
   }
