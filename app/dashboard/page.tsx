@@ -269,6 +269,27 @@ export default async function DashboardPage() {
             </a>
 
             <a
+              href="/dashboard/roadmaps"
+              id="card-view-roadmaps"
+              className="group flex items-center gap-5 bg-[var(--card)] border border-[var(--border)] hover:border-brand-400 rounded-xl p-6 transition-all duration-200 hover:shadow-md"
+            >
+              <div className="h-12 w-12 rounded-xl bg-purple-50 dark:bg-purple-950/30 flex items-center justify-center text-purple-600 flex-shrink-0 group-hover:scale-105 transition-transform">
+                <span className="text-xl">🗺️</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-[var(--foreground)]">
+                  Skill Gap Roadmaps
+                </p>
+                <p className="text-sm text-[var(--muted-foreground)] mt-0.5">
+                  View your generated week-by-week learning plans.
+                </p>
+              </div>
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 text-[var(--muted-foreground)] group-hover:translate-x-1 transition-transform flex-shrink-0">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+              </svg>
+            </a>
+
+            <a
               href="/pricing"
               id="card-pricing"
               className="group flex items-center gap-5 bg-[var(--card)] border border-[var(--border)] hover:border-brand-400 rounded-xl p-6 transition-all duration-200 hover:shadow-md"

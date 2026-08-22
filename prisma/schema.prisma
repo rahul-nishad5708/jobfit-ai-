@@ -28,6 +28,7 @@ model User {
   accounts                Account[]
   sessions                Session[]
   analyses                Analysis[]
+  roadmaps                Roadmap[]
 }
 
 model Analysis {
@@ -40,6 +41,7 @@ model Analysis {
   createdAt      DateTime @default(now())
 
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roadmaps       Roadmap[]
 }
 
 model Account {
@@ -75,4 +77,16 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+model Roadmap {
+  id         String    @id @default(cuid())
+  userId     String
+  analysisId String?
+  targetRole String
+  weeksJson  Json
+  createdAt  DateTime  @default(now())
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  analysis   Analysis? @relation(fields: [analysisId], references: [id], onDelete: Cascade)
 }

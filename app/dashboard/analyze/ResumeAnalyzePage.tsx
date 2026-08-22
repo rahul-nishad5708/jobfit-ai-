@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect, DragEvent, ChangeEvent } from "react";
-import { AnalysisResponse } from "@/lib/ai";
+import { AnalysisResponse, RoadmapResponse } from "@/lib/ai";
 
 interface Props {
   userName: string;
@@ -18,6 +18,12 @@ type AnalysisState =
   | { status: "loading" }
   | { status: "streaming"; raw: string }
   | { status: "success"; result: AnalysisResponse }
+  | { status: "error"; message: string };
+
+type RoadmapState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; result: RoadmapResponse }
   | { status: "error"; message: string };
 
 interface UserLimitData {
@@ -40,6 +46,10 @@ export default function ResumeAnalyzePage({ userName }: Props) {
   const [analysisState, setAnalysisState] = useState<AnalysisState>({
     status: "idle",
   });
+  const [roadmapState, setRoadmapState] = useState<RoadmapState>({
+    status: "idle",
+  });
+  const [targetRole, setTargetRole] = useState("Same as analyzed role");
   const [limitData, setLimitData] = useState<UserLimitData | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -265,6 +275,36 @@ export default function ResumeAnalyzePage({ userName }: Props) {
         message:
           "Network error or stream connection dropped. Please try again.",
       });
+    }
+  };
+
+  const handleGenerateRoadmap = async () => {
+    if (analysisState.status !== "success" || state.status !== "success") return;
+    
+    setRoadmapState({ status: "loading" });
+    
+    try {
+      const res = await fetch("/api/roadmap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resumeText: state.text,
+          missingKeywords: analysisState.result.missingKeywords,
+          targetRole: targetRole === "Same as analyzed role" 
+            ? (jobDescription.trim().split("\\n")[0].replace(/^#*\\s*/, "") || "Software Engineer")
+            : targetRole
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        setRoadmapState({ status: "error", message: json.error || "Failed to generate roadmap." });
+        return;
+      }
+      
+      setRoadmapState({ status: "success", result: json.result });
+    } catch (err) {
+      setRoadmapState({ status: "error", message: "Network error. Please try again." });
     }
   };
 
@@ -1059,6 +1099,133 @@ export default function ResumeAnalyzePage({ userName }: Props) {
                 </ul>
               </div>
             )}
+
+            {/* 5. Generate Roadmap Section */}
+            <div className="bg-[var(--card)] border border-brand-200 dark:border-brand-900/40 rounded-2xl p-6 shadow-sm flex flex-col gap-4 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10">
+                <span className="text-6xl">🗺️</span>
+              </div>
+              <div className="flex items-center gap-2 relative z-10">
+                <span className="h-7 w-7 rounded-lg bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center text-sm font-bold">
+                  🚀
+                </span>
+                <div>
+                  <h3 className="font-bold text-base text-[var(--foreground)]">
+                    Skill Gap Roadmap
+                  </h3>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Bridge your skill gaps with a customized week-by-week learning plan based on missing keywords.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-4 items-end mt-2 relative z-10">
+                <div className="flex-1 w-full">
+                  <label htmlFor="target-role" className="block text-xs font-semibold text-[var(--foreground)] mb-1.5">
+                    Target Role for Roadmap
+                  </label>
+                  <select
+                    id="target-role"
+                    value={targetRole}
+                    onChange={(e) => setTargetRole(e.target.value)}
+                    className="w-full h-10 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  >
+                    <option value="Same as analyzed role">Same as analyzed role</option>
+                    <option value="SDE">Software Engineer (SDE)</option>
+                    <option value="AI/ML">AI / Machine Learning Engineer</option>
+                    <option value="Data Science">Data Scientist</option>
+                    <option value="DevOps">DevOps Engineer</option>
+                    <option value="Product Manager">Product Manager</option>
+                  </select>
+                </div>
+                <button
+                  onClick={handleGenerateRoadmap}
+                  disabled={roadmapState.status === "loading"}
+                  className="w-full sm:w-auto h-10 px-6 rounded-xl font-semibold text-sm bg-brand-600 hover:bg-brand-700 text-white transition-colors disabled:opacity-70 flex items-center justify-center gap-2"
+                >
+                  {roadmapState.status === "loading" ? (
+                    <>
+                      <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                      </svg>
+                      Generating...
+                    </>
+                  ) : (
+                    "Generate Roadmap"
+                  )}
+                </button>
+              </div>
+
+              {roadmapState.status === "error" && (
+                <div className="p-3 text-sm text-red-600 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-xl mt-2 relative z-10">
+                  {roadmapState.message}
+                </div>
+              )}
+
+              {roadmapState.status === "success" && (
+                <div className="mt-4 pt-6 border-t border-[var(--border)] relative z-10 animate-slide-up">
+                  <div className="mb-4">
+                    <h4 className="font-bold text-lg text-[var(--foreground)]">
+                      {roadmapState.result.targetRole} Roadmap
+                    </h4>
+                    <p className="text-sm text-[var(--muted-foreground)] mt-1 italic">
+                      &quot;{roadmapState.result.currentLevel}&quot;
+                    </p>
+                  </div>
+                  <div className="space-y-4">
+                    {roadmapState.result.weeks.map((week) => (
+                      <div key={week.weekNumber} className="border border-[var(--border)] rounded-xl overflow-hidden bg-zinc-50 dark:bg-zinc-900/30">
+                        <div className="px-4 py-3 bg-[var(--card)] border-b border-[var(--border)] flex items-center justify-between">
+                          <span className="font-semibold text-brand-600 dark:text-brand-400">
+                            Week {week.weekNumber}: {week.focus}
+                          </span>
+                        </div>
+                        <div className="p-4 space-y-4">
+                          <div>
+                            <h5 className="text-xs font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-2">Topics</h5>
+                            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {week.topics.map((t, idx) => (
+                                <li key={idx} className="flex items-start gap-2 text-sm text-[var(--foreground)]">
+                                  <span className="text-emerald-500 mt-0.5 flex-shrink-0">✓</span> {t}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                          
+                          <div>
+                            <h5 className="text-xs font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-2">Resources</h5>
+                            <div className="flex flex-col gap-2">
+                              {week.resources.map((r, idx) => (
+                                <a key={idx} href={r.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 hover:underline">
+                                  <span className="bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider">
+                                    {r.type}
+                                  </span>
+                                  {r.name}
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <h5 className="text-xs font-bold text-[var(--muted-foreground)] uppercase tracking-wider mb-1.5">Mini-Project</h5>
+                            <p className="text-sm text-[var(--foreground)] bg-white dark:bg-zinc-950 p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 shadow-2xs">
+                              {week.miniProject}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  
+                  <div className="mt-6 flex justify-end">
+                    <a href="/dashboard/roadmaps" className="text-sm font-semibold text-brand-600 hover:underline flex items-center gap-1">
+                      View all saved roadmaps <span>→</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>

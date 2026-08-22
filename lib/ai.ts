@@ -13,6 +13,18 @@ export interface AnalysisResponse {
   atsIssues: string[];
 }
 
+export interface RoadmapResponse {
+  targetRole: string;
+  currentLevel: string;
+  weeks: {
+    weekNumber: number;
+    focus: string;
+    topics: string[];
+    resources: { name: string; url: string; type: "video" | "article" | "course" }[];
+    miniProject: string;
+  }[];
+}
+
 export function parseAIResponse(text: string): AnalysisResponse {
   if (!text || typeof text !== "string") {
     throw new Error("Empty AI response received.");
@@ -202,7 +214,125 @@ export async function* analyzeJobFitStream(
   }
 }
 
+export function parseRoadmapResponse(text: string): RoadmapResponse {
+  if (!text || typeof text !== "string") {
+    throw new Error("Empty AI response received.");
+  }
+
+  let cleaned = text.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  }
+
+  const startIdx = cleaned.indexOf("{");
+  const endIdx = cleaned.lastIndexOf("}");
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    cleaned = cleaned.slice(startIdx, endIdx + 1);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (err) {
+    throw new Error(`Invalid JSON output: ${(err as Error).message}`);
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("Parsed JSON is not an object.");
+  }
+
+  const p = parsed as Record<string, unknown>;
+
+  const targetRole = typeof p.targetRole === "string" ? p.targetRole : "Unknown Role";
+  const currentLevel = typeof p.currentLevel === "string" ? p.currentLevel : "";
+  const weeks = Array.isArray(p.weeks)
+    ? p.weeks.map((w: any) => ({
+        weekNumber: typeof w.weekNumber === "number" ? w.weekNumber : 0,
+        focus: typeof w.focus === "string" ? w.focus : "",
+        topics: Array.isArray(w.topics) ? w.topics.map(String) : [],
+        resources: Array.isArray(w.resources)
+          ? w.resources.map((r: any) => ({
+              name: typeof r.name === "string" ? r.name : "",
+              url: typeof r.url === "string" ? r.url : "",
+              type: ["video", "article", "course"].includes(r.type) ? r.type : "article",
+            }))
+          : [],
+        miniProject: typeof w.miniProject === "string" ? w.miniProject : "",
+      }))
+    : [];
+
+  return { targetRole, currentLevel, weeks };
+}
+
+const ROADMAP_PROMPT = `You are an expert career coach and technical mentor. 
+You are creating a personalized, week-by-week learning roadmap SPECIFICALLY for a candidate targeting a position as a: [TARGET_ROLE].
+
+INPUTS:
+- Target Role: The exact role the candidate is aiming for.
+- Extracted Resume Text: The candidate's current resume.
+- Missing Keywords: Critical skills or technologies missing from their resume for this specific role.
+
+INSTRUCTIONS:
+1. EXPLICIT ROLE FOCUS: Every week's topics, resources, and mini-projects MUST be directly relevant to the [TARGET_ROLE]. Do NOT provide generic software engineering content unless the role is generic.
+   - Example: For "Data Science", cover Pandas, NumPy, Statistics, ML basics, Jupyter.
+   - Example: For "DevOps", cover CI/CD, Docker, Kubernetes, AWS/GCP, Terraform.
+   - Example: For "AI/ML", cover PyTorch, TensorFlow, Neural Networks, LLMs.
+   - Example: For "SDE", cover Data Structures, Algorithms, System Design, Backend/Frontend frameworks.
+2. COMBINE GAPS & ROLE: The roadmap must bridge the gap between the candidate's current resume and the Target Role, heavily focusing on the "Missing Keywords" provided.
+3. Generate between 4 and 8 weeks depending on the size of the skill gap (small gap = fewer weeks, large gap = more weeks).
+4. Each week must have a "focus" (e.g., "Data Structures Fundamentals").
+5. Each week must list specific "topics" to learn.
+6. Each week must provide "resources" (name, url, type). Use ONLY real, well-known, and free resources (e.g., freeCodeCamp, MDN, official docs). DO NOT hallucinate URLs.
+7. Each week must have a "miniProject" - a specific, buildable project idea for that week to practice the skills.
+8. Provide a "currentLevel" summarizing their current standing in one sentence.
+
+CRITICAL: Return ONLY valid JSON with this exact structure, nothing else. No markdown formatting, no preamble:
+{
+  "targetRole": "Software Engineer",
+  "currentLevel": "Strong fundamentals but lacks cloud experience.",
+  "weeks": [
+    {
+      "weekNumber": 1,
+      "focus": "Cloud Basics",
+      "topics": ["AWS EC2", "S3"],
+      "resources": [{"name": "AWS Skill Builder", "url": "https://explore.skillbuilder.aws/", "type": "course"}],
+      "miniProject": "Deploy a static site to S3"
+    }
+  ]
+}`;
+
+export async function generateRoadmap(options: { resumeText: string; missingKeywords: string[]; targetRole: string }): Promise<RoadmapResponse> {
+  const ai = new GoogleGenAI({ apiKey: getApiKey() });
+
+  const promptContent = `${ROADMAP_PROMPT}\n\nTARGET ROLE ([TARGET_ROLE]):\n${options.targetRole}\n\nMISSING KEYWORDS:\n${options.missingKeywords.join(", ")}\n\nEXTRACTED RESUME TEXT:\n${options.resumeText}`;
+
+  let rawResponseText = "";
+  try {
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: promptContent,
+      config: { responseMimeType: "application/json" },
+    });
+    rawResponseText = response.text ?? "";
+    return parseRoadmapResponse(rawResponseText);
+  } catch (attempt1Error) {
+    console.warn("First attempt to parse Gemini response failed, retrying once...");
+    try {
+      const retryPrompt = `IMPORTANT: Your previous output was not valid JSON or violated schema requirements.\nReturn ONLY raw valid JSON with no markdown wrapping or text.\n\n${promptContent}`;
+      const retryResponse = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: retryPrompt,
+        config: { responseMimeType: "application/json" },
+      });
+      return parseRoadmapResponse(retryResponse.text ?? "");
+    } catch (attempt2Error) {
+      throw new Error("Failed to receive valid JSON analysis from AI after retrying. " + ((attempt2Error as Error)?.message ?? ""));
+    }
+  }
+}
+
 export const aiClient = {
   analyzeJobFit,
   analyzeJobFitStream,
+  generateRoadmap,
 };
